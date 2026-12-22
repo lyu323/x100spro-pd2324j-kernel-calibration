@@ -133,6 +133,17 @@ GitHub 0 个 Release、公开源码不含正式成品。所以**仍然必须拿�
 完整矩阵、同内核串线索（iQOO Neo10 V2425A / T6xc17 / KernelElevate 17.3.6.17）、
 不适用工具清单与平台小结见 `docs/其他平台与其他提权工具调研.md`。
 
+## ★★★ 第四轮：可安装运行的「现场标定工作台」APK
+
+`dist/PD2324J_现场标定工作台.apk`（`com.pd2324j.calib`，v1.0.0-PD2324J）：
+装上就能跑，手机端完成设备读数、环境判定（复刻 verdict/calibration）、
+导入本机 boot.img 后的 ANDROID! 头解析 / gzip·lz4 解压 / linux_banner 取 release /
+内嵌 .config 取页大小 / kallsyms token 表定位与符号名还原，
+导出 fail-closed 的 `profile_draft.json` 与 `calibration_report.txt`。
+**不含任何 exploit 载荷、不产出偏移地址** —— 没有本机镜像就不可能产出可用偏移。
+源码工程与冒烟测试结果见 `docs/PD2324J_现场标定工作台_交付说明.md`；
+拿到同版本 boot.img/OTA 全量包后才能打带可用载荷、装上就跑通的 APK。
+
 ## 三、这条流程能自动做到哪一步
 
 已用 17.3.5.8 的 `symbols-17.3.5.8.txt`（113778 行）逐项核对：
