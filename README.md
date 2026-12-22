@@ -1,0 +1,189 @@
+# X100S Pro / PD2324J 内核现场标定工具包
+
+针对 **`leak 未拿到 KASLR slide` / `timer call site not found (timers=512)`** 的根因修复工具集。
+
+**目标机**：vivo X100S Pro · `V2324HA` / `PD2324`（MT6989）
+**固件**：`PD2324J_A_17.3.6.11.W10.V000L1` · incremental `261119162915`
+**内核**：`6.1.172-android14-11-maybe-dirty`
+
+> 本仓库**不是**新的一键 Root APK，而是把 GitHub 上散落的"同内核串不同固件"移植/标定工具
+> 收拢成一条可执行流程。APK 的修复（fail-closed 闸门）在
+> [`lyu323/x100spro-pd2324j-one-tap-root`](https://github.com/lyu323/x100spro-pd2324j-one-tap-root) v1.1.0。
+
+---
+
+## 一、为什么重启一百次也没用（先把结论说死）
+
+上一版 App 的日志：
+
+```
+[result] READY (environment)
+[!] tracefs: no kmem records in 2 rounds (rss=0 kmem=0)
+[!] tracefs: cannot enable kmem events
+--- retry ---
+[!] tracefs: timer call site not found (timers=512)
+[FAIL] leak 未拿到 KASLR slide（可重启后再试）
+```
+
+`wacom-x100s-17.3.5.8` 是**静态链接、编译期写入常量**的 aarch64 二进制。
+它的源码在上游 `src/`，本仓库 `reference/src/` 已镜像：
+
+```c
+/* src/target.h（17.3.5.8 构建） */
+#define TIMER_SITE_LOW21   0x1a1758ULL
+#define TIMER_SITE_STATIC  0xffffffc0081a1758ULL
+#define TIMER_ALLOC        0x108ULL
+#define TIMER_BURST        512
+```
+
+```c
+/* src/trace.c:359 calibrate_slide() */
+if (!is_kernel_ptr(s) || (s & 0x1fffffULL) != TIMER_SITE_LOW21) continue;
+if (u64le(raw, i + 16) != TIMER_ALLOC || u64le(raw, i + 24) != TIMER_ALLOC) continue;
+site = s; ... return site - TIMER_SITE_STATIC;
+```
+
+它靠 **"posix timer 分配时 kmem_cache_alloc 记录的调用点低 21 位"** 反推 KASLR slide：
+
+- `TIMER_SITE_STATIC` 恰好 = `do_timer_create + 0xa8`（已用 17.3.5.8 符号表核对：
+  `do_timer_create=0xffffffc0081a16b0` + 0xa8 = `0xffffffc0081a1758`）
+- `TIMER_ALLOC 0x108` 是 `posix_timers_cache` 对象大小
+- `TIMER_BURST 512` 对应日志里的 `timers=512`
+
+本机 17.3.6.11 是**另一份内核镜像**：`uname -r` 逐字相同，但 `.text` 布局、
+`do_timer_create` 内调用点、113778 个符号地址全部不同 → 512 个 timer 记录没有一条
+低 21 位等于 `0x1a1758` → 必然失败。
+
+**这是编译期常量与固件不匹配，不是竞态、不是 tracefs 没打开、不是 Shizuku 权限、
+不是 KSU 管理器版本。重启、重试、清痕迹、换管理器都不会改变结果。**
+`[FAIL] ...（可重启后再试）` 是上游对**同固件偶发竞态**写的提示，用在本场景是误导。
+
+### 旁证
+
+| 来源 | 结论 |
+|---|---|
+| `fynks/awesome-temporary-root` `docs/devices/vivo.md`（2026-12-22 刷新） | "The X100s ... rows are **single-build ports with their own offset tables**. Match the whole `uname -r`" |
+| `kzktor/ic-timer-lpe` `docs/0.11-changes.md` | "**PD2324 与 iQOO 12 的 `uname -r` 完全相同但 66 个地址全不同**"，内置表要 `uname -r` + 机型 + `ro.build.display.id` 三项同时匹配 |
+| `Rachamchen/CVE-2026-99491-iQOO12-10.5-port` README | 同内核串换固件导致 "编译进二进制的常量对不上了"，`.text` 后移 `0x80`，13 个补丁站点 |
+| 本机日志 | `model=V2324HA / device=PD2324 / firmware=261119162915`，而资产来自 `V2359A / PD2309 / 261204204332` |
+
+---
+
+## 二、GitHub 上找到的工具与开源项目
+
+| 项目 | 拿来做什么 | 本仓库位置 |
+|---|---|---|
+| [`YOUIMARK/cve-2026-99491-vivo-x100s-temproot`](https://github.com/YOUIMARK/cve-2026-99491-vivo-x100s-temproot) | 完整 C 源码 `src/*.c` + `target.h`、`docs/BUILD.md`（NDK 重编译命令）、`scripts/make_ko.py` | `reference/src/`、`reference/BUILD.md`、`tools/make_ko.py` |
+| [`Rachamchen/CVE-2026-99491-iQOO12-10.5-port`](https://github.com/Rachamchen/CVE-2026-99491-iQOO12-10.5-port) | **同内核串不同固件**移植范例：`dump_payload.py` 解 OTA、`derive_symbols.py` 生成新符号表、`scan_deltas.py`/`patch_w4n.py` 推导并打补丁、`repack_apk.py` 重打包 | `tools/` |
+| [`kzktor/ic-timer-lpe`](https://github.com/kzktor/ic-timer-lpe) | `kallsyms_py.py` / `parse_offsets.py` / `core/ic_syms.c`：从 boot.img、ARM64 Image、vmlinux、System.map 现场解析完整 kallsyms；App 有「解析偏移」页 | `tools/`、`reference/ic_syms.c` |
+| [`Subtle-profound/ExtractKit`](https://github.com/Subtle-profound/ExtractKit) | `tools/symtool.py`：一次解析新内核完整 kallsyms + BTF，生成 99491/99235/53361 profile、kaslr、ksyms | `tools/symtool.py` |
+| [`XingChenRS/CyberMeowfiaNS`](https://github.com/XingChenRS/CyberMeowfiaNS) | `examples/pd2324-6.1-reference` 里 **PD2324 / MT6989 / 6.1.145** 的 `target.h`，本机结构偏移的起点 | `reference/PD2324-6.1.145-target.h` |
+| [`Upphittare/vivo-pd2324-ghostlock-notes`](https://github.com/Upphittare/vivo-pd2324-ghostlock-notes) | 同机型 `PD2324M / V2324HA` 的 107906 个 kallsyms 符号提取记录与 GhostLock profile | `reference/PD2324-6.1.25-multicast.conf` |
+| [`VinSon326/CVE-2026-98260-iQOO12`](https://github.com/VinSon326/CVE-2026-98260-iQOO12)、[`Denisboi/CVE-2026-99491-PD2403-port`](https://github.com/Denisboi/CVE-2026-99491-PD2403-port) | 6.1.172 同内核串的其他 vendor build 移植参考 | 见 `docs/根因与证据.md` |
+
+**核查结论：GitHub 上目前没有针对 `17.3.6.11` / `261119162915` / `PD2324J` 的现成标定产物或移植。**
+代码搜索 `"261119162915"`、`"PD2324J_A_17.3.6.11"` 命中 0；仓库搜索 `PD2324` 只有 3 个
+（本 App 仓库、TWRP device tree、GhostLock 探索记录）。
+所以**不能靠"再换一个 APK"绕过去**，只能现场标定。
+
+---
+
+## 三、这条流程能自动做到哪一步
+
+已用 17.3.5.8 的 `symbols-17.3.5.8.txt`（113778 行）逐项核对：
+`src/target.h` 的 **14 个 `SYM_*` 常量全部就是 kallsyms 符号地址**，且
+`TIMER_SITE_STATIC == do_timer_create + 0xa8` 精确成立。
+
+因此 `calibrate_target.py` 从本机符号表能**100% 精确**产出这 14 项、
+并给出 `TIMER_SITE_*` 候选；剩下的 `TIMER_ALLOC`、结构偏移、KCFI hash、
+BOUNDS 等**不在符号表里**，脚本会明确列成 TODO，**不猜**。
+
+自测（用 17.3.5.8 自己的符号表跑）：14/14 符号与旧 `target.h` 完全一致，
+候选 `0xffffffc0081a1758` / low21 `0x1a1758` 与旧常量一致 → 映射关系可信。
+
+---
+
+## 四、操作步骤
+
+### 0. 准备本机的 `boot.img` 或官方 OTA 全量包
+
+必须与**当前系统逐字对应**：`PD2324J_A_17.3.6.11.W10.V000L1` / incremental `261119162915`。
+从 vivo 官方 OTA 渠道取，不要用别的机型/别的版本的包。
+`tools/dump_payload.py` 能解 AOSP `payload.bin`（含 REPLACE_ZSTD，需 `pip install zstandard`）：
+
+```bash
+python3 tools/dump_payload.py payload.bin --list
+python3 tools/dump_payload.py payload.bin --extract boot --out boot.img
+```
+
+### 1. 从 boot.img 生成本机符号表
+
+三选一（越靠前越省事）：
+
+```bash
+# A) 完整 kallsyms 解析（推荐，能拿全部 11 万符号）
+python3 tools/kallsyms_py.py boot.img -o symbols-17.3.6.11.txt
+
+# B) 若拿到的是 raw ARM64 Image / vmlinux / System.map
+python3 tools/symtool.py Image -o OUT        # ExtractKit，同时出 BTF/ksyms/ko_syms
+
+# C) 同内核线、符号数一致时的快速改址（Rachamchen 的 derive_symbols.py）
+python3 tools/derive_symbols.py boot.img --old-symbols work/symbols_old.txt -o work/symbols_new.txt
+```
+
+产物格式必须是每行 `<hex addr> <type> <name>`（与 `symbols-17.3.5.8.txt` 一致，
+`tools/make_ko.py` 与 `calibrate_target.py` 都按这个格式读）。
+
+### 2. 生成 `target.h` 草稿与标定报告
+
+```bash
+python3 calibrate_target.py symbols-17.3.6.11.txt \
+    --out target-17.3.6.11.h --report CALIBRATION_REPORT.md
+```
+
+脚本会打印 14/14 符号命中、`_text` 基址、`TIMER_SITE` 候选，并列出 **7 组需要反汇编/BTF
+确认的量**。报告里逐项写了怎么确认。
+
+### 3. 确认 TODO 项
+
+- `TIMER_SITE_STATIC/LOW21`：反汇编 `do_timer_create`，找 `bl kmem_cache_alloc` 的指令地址
+  （17.3.5.8 是 +0xa8）
+- `TIMER_ALLOC`：从 `posix_timers_cache` 的 `object_size` 或调用点立即数确认（旧值 0x108）
+- `IDEV_* / IH_* / UHID_* / TS_* / CRED_*`：用镜像内嵌 BTF（`tools/dump_btf.py`、
+  `tools/symtool.py`）或反汇编；`reference/PD2324-6.1.145-target.h` 是同 SoC 同 KMI 的起点，
+  **但不能照抄**
+- `KCFI_*`：目标函数前 4 字节的 CFI hash
+- `CRED_SITE_* / TASK_SITE_* / BOUNDS`：由分配路径与符号边界推导
+
+### 4. 重编译 wacom 并按 slide 生成 KO
+
+```bash
+# 用新 target.h 覆盖 reference/src/target.h，按 reference/BUILD.md：
+clang -O2 -std=gnu11 -static -fno-stack-protector -fno-pic -I. \
+  -Wall -Wextra -Werror -Wl,--gc-sections -Wl,-s -Wl,--build-id=none -Wl,-z,norelro \
+  main.c util.c uaf.c trace.c cred.c ksu.c vr.c selinux.c \
+  -o wacom-pd2324j-17.3.6.11
+
+# make_ko.py 本来就读传入的符号表，不用改：
+python3 tools/make_ko.py <base_kernelsu.ko> symbols-17.3.6.11.txt <slide_hex> kernelsu.ko
+```
+
+### 5. 重打包 APK
+
+- 用新 `wacom` 与 `symbols-17.3.6.11.txt` 替换 `assets/99491/` 对应文件
+- 同步 `Toolkit.ASSETS` 里两条记录的 SHA-256，并把二进制名/路径写进 `Paths`
+- `tools/repack_apk.py`（Rachamchen）或 `apksigner`/`zipalign` 重签
+- 把 App 的 `CALIBRATION_REQUIRED`/`ASSET_*` 常量改成本机值，恢复 `verdict=ready`
+
+---
+
+## 五、诚实边界
+
+- **本仓库没有本机 17.3.6.11 的 boot.img / OTA，因此没有产出最终的 `target.h` 与可用二进制。**
+  能给的只有：精确根因、已核对的映射关系、从 GitHub 收拢的工具、自动化的 14/14 符号标定、
+  以及逐项写清的 TODO 清单。拿着本机镜像跑一遍上面的流程才是真正的"修好"。
+- 未确认 TODO 就编译运行，等于把 17.3.5.8 的写原语地址用到另一份内核镜像上：
+  轻则 panic 重启，重则写到错误对象。App v1.1.0 已改成 **fail-closed**，
+  在标定完成前直接拦截一键，避免这种风险。
+- 所有工具来自各自上游，许可见各文件头与 `docs/来源与许可.md`；本仓库只做收拢与编排。
+- 仅限自有设备与合规研究用途。

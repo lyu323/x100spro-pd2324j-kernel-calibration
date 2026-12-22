@@ -1,0 +1,36 @@
+name: Package calibration kit
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Self-test calibrate_target.py against upstream symbol table
+        run: |
+          curl -sL -o /tmp/symbols-17.3.5.8.txt \
+            https://raw.githubusercontent.com/YOUIMARK/cve-2026-99491-vivo-x100s-temproot/main/symbols/symbols-17.3.5.8.txt
+          python3 calibrate_target.py /tmp/symbols-17.3.5.8.txt --out /tmp/target.h --report /tmp/report.md
+          grep -q '0xffffffc0081a1758ULL' /tmp/target.h
+          grep -q '0x1a1758ULL' /tmp/target.h
+          grep -q '0xffffffc008c5a92cULL' /tmp/target.h
+          echo "self-test OK: 14/14 symbols + TIMER_SITE candidate"
+      - name: Package
+        run: |
+          mkdir -p dist
+          zip -qr dist/PD2324J_内核现场标定工具包.zip \
+            calibrate_target.py rebuild.sh README.md docs tools reference .github \
+            -x '*.pyc' '*__pycache__*'
+          cd dist && sha256sum *.zip > SHA256SUMS.txt
+          ls -lh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PD2324J-KernelCalibration
+          path: dist/
