@@ -157,6 +157,19 @@ Zip64 中央目录与 `payload.bin` 的 CrAU + protobuf manifest，仅把 boot �
 用户手机点一下得到 `boot.img` 发回，即可用 `calibrate_target.py` + `rebuild.sh` +
 `tools/repack_apk.py` 产出带可用载荷的 APK。详见 `docs/PD2324J_现场标定工作台_交付说明.md`。
 
+## ★★★★★ 第六轮：全机型 RootHub 中枢 + 生态调研报告
+
+用户要求不再局限 X100 单机型，整合市面上全部提权工具、玩机社区、热门工具与 GitHub。
+交付 `dist/RootHub_全机型玩机中枢.apk`（`com.roothub.hub`）：内置 87 条 / 6 类索引
+（CVE 门槛 8 / 提权工具 34 / 聚合 9 / 管理器 13 / 机型适配 10 / 社区资料 13），
+A/B/C/D 四级可信度，含 `claimed:` 前缀区分 NVD 未核实的社区 CVE 编号；
+支持本机扫描、按品牌/内核/依赖匹配排序（D 级强制仅参考）、分类筛选与全文搜索、
+详情跳转官方来源、导出报告，并整合上一代的 10GB OTA 提取与 boot.img/kallsyms 解析入口。
+**不是万能一键 root 载荷包**：载荷按 build 强绑定、多为闭源预编译 .ko/.so，
+需 Shizuku 与 KSU 管理器接收端，物理上无法整合进单个 APK；详见
+`dist/RootHub_全机型中枢_交付说明.md` 与 `dist/Android_提权工具生态调研报告_20261222.md`。
+源码工程 `dist/RootHub_全机型中枢_源码工程.zip`；构建期校验与三组冒烟测试全部通过。
+
 ## 三、这条流程能自动做到哪一步
 
 已用 17.3.5.8 的 `symbols-17.3.5.8.txt`（113778 行）逐项核对：
