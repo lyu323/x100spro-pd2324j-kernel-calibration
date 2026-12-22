@@ -144,6 +144,19 @@ GitHub 0 个 Release、公开源码不含正式成品。所以**仍然必须拿�
 源码工程与冒烟测试结果见 `docs/PD2324J_现场标定工作台_交付说明.md`；
 拿到同版本 boot.img/OTA 全量包后才能打带可用载荷、装上就跑通的 APK。
 
+## ★★★★ 第五轮：官方 OTA 全量包链接与 APK 升级
+
+用户给出 `sysuptxdl.vivo.com.cn/.../20261119...zip`（AppShare 记录为
+`PD2324_A_17.3.6.11.W10.V000L1`，10092 MB）。**下载不可行**：执行环境出口策略对该域名
+一律 `403 policy_default_denied`（非链接失效），网页抓取通道同样失败；
+且沙盒可用空间仅 409 MB，装不下 10 GB 包。因此仍无法凭链接直接产出带载荷成品。
+
+工作台 APK 已升级到 v1.1：新增「提取 OTA 包」，在手机端用 seek 只读
+Zip64 中央目录与 `payload.bin` 的 CrAU + protobuf manifest，仅把 boot 分区
+解出成几十 MB 文件（支持 stored / deflate / zip 内直接 boot.img，三条路径均冒烟通过）。
+用户手机点一下得到 `boot.img` 发回，即可用 `calibrate_target.py` + `rebuild.sh` +
+`tools/repack_apk.py` 产出带可用载荷的 APK。详见 `docs/PD2324J_现场标定工作台_交付说明.md`。
+
 ## 三、这条流程能自动做到哪一步
 
 已用 17.3.5.8 的 `symbols-17.3.5.8.txt`（113778 行）逐项核对：
