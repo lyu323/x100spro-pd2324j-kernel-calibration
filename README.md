@@ -88,6 +88,26 @@ site = s; ... return site - TIMER_SITE_STATIC;
 
 ---
 
+## ★ 更新（跨平台调研）：月虹提权助手 UHIDRoot 有手机端现成标定
+
+按「去酷安、去月虹找」又查了一轮，**找到了比手工 NDK 重编译更省事的路径**：
+[`qq2070006042-create/yuehong-privilege-assistant`](https://github.com/qq2070006042-create/yuehong-privilege-assistant)
+（689★，应用 ID `roro.stellar.yuehong`）的 **UHIDRoot 模式（CVE-2026-99491）**：
+
+- `UhidRootStrategy.forRuntime("6.1.172-android14-11-maybe-dirty", "PD2324")` → **`REALCRED`**，
+  `compatibilityError` 返回 `null`（不拒绝本机）
+- `UhidRootPreparation` / `UhidRootCalibrator` / `calib/WacomCalib.kt`：
+  **在手机上**从 `boot.img` 或官方 OTA 链接解析 `KallsymsFinder` + `Btf`，生成 105 键
+  99491 profile.json；`UhidRootConfigValidator` 严格校验完整 `uname -r` / arch / page_size
+- `UhidRootRunner`：`--mode=real_cred --profile profile.json`，运行时读配置，不需要重编译二进制
+- 前置：**Stellar 自激活权限通道**（应用内无线调试），没有就停止不回退；vivo 受限时官网给了
+  vivo/iQOO 有线模式备选
+
+**但月虹整个仓库对 `PD2324` / `V2324HA` / `17.3.6.11` / `261119162915` / `6.1.172` 是 0 命中**：
+119 条 Stellar 载荷、GhostLock/GhostKey/UHIDRoot 内置 profile 全都不含本机，
+GitHub 0 个 Release、公开源码不含正式成品。所以**仍然必须拿本机 OTA/boot.img 现场标定**，
+月虹只是把这件事产品化了。完整证据与操作见 `docs/月虹与酷安跨平台调研.md`。
+
 ## 三、这条流程能自动做到哪一步
 
 已用 17.3.5.8 的 `symbols-17.3.5.8.txt`（113778 行）逐项核对：
